@@ -37,12 +37,32 @@ cd ./soap
 # install required Python libraries
 pip install -r requirements.txt
 
-# Soap can now be run
+# Soap can now be run from the command line
 python main.py --pathToVideo /path/to/your/video.mp4 --pathToSrt /path/to/your/srtFile.srt
+
+# Or open the interactive interface
+python main.py
 ```
 
-# It will take a while
-Python is not as fast as its compiled counterparts. This process takes time. You are looking at around two hours depending on your system. 
+# Interactive interface (TUI)
+Run `python main.py` with no arguments (or with `--tui`) to open the terminal interface.
+
+1. Pick the video and SRT files. Type or paste a path, or use the **Browse** button.
+2. The browser shows folders and only the file type you need. Type a folder or file path and press Enter to jump to it.
+3. The interface shows the output paths. Existing clean files will be overwritten.
+4. Press **Process**. The interface shows each step and the final result.
+
+Keys: `Esc` closes the file browser. `Ctrl+Q` quits the app. Controls are locked while a file is processing.
+The app reports missing files, wrong file types, and processing errors.
+
+# How it processes the video
+Soap uses a single `ffmpeg` pass. The video stream is copied without re-encoding, so only the audio is encoded again. The time it takes depends mostly on the length of the video and on your disk and CPU. It is much faster than encoding the whole video again. The TUI keeps running while the file is processed.
+
+# Run the tests
+```
+pip install pytest
+pytest
+```
 
 # If words are missed...
 There are many different combinations of swear words in the English language. I have included the basic spelling and phrases of those

@@ -1,0 +1,13 @@
+[project]
+name = "soap"
+version = "0.1.0"
+description = "Remove profanity from videos using an SRT subtitle file."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["textual>=8,<9"]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

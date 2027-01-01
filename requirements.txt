@@ -1,3 +1,5 @@
-ffmpeg
-moviepy
-pydub
+# Runtime Python packages
+textual>=8,<9
+
+# ffmpeg must be installed on the system (see README.md).
+# For the test suite, run: pip install pytest

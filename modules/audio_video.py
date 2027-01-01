@@ -1,117 +1,114 @@
-import moviepy.editor as mp
-from moviepy.editor import VideoFileClip, AudioFileClip, CompositeAudioClip
-from pydub import AudioSegment
-import os
+import subprocess
+from pathlib import Path
 
 
-def no_ext(videofilepath: str) -> str:
-    """Removes video filepath extension
+def no_ext(filepath: str) -> str:
+    """Removes the file extension from a filepath
 
     Args:
-        videofilepath (str): path to video
+        filepath (str): path to a file
 
     Returns:
-        str: return filepath with video extension
+        str: filepath without the extension
     """
-    videofilepath = videofilepath.replace(videofilepath.split(".")[-1], "")
-    videofilepath = videofilepath.rstrip(videofilepath[-1])
-    return videofilepath
+    return str(Path(filepath).with_suffix(""))
 
 
-def extract_audio_from_video(videofilepath: str) -> None:
-    """Extracts audio from video and saves it to a separate file
+def merge_timestamps(timestamps: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """Sorts timestamp ranges and merges overlaps
 
     Args:
-        videofilepath (str):
+        timestamps (list): list of (start, end) tuples in seconds
+
+    Returns:
+        list: sorted, non-overlapping (start, end) tuples
     """
+    ordered = sorted(
+        (start, end) for start, end in timestamps if end > start
+    )
+    if not ordered:
+        return []
 
-    # file locations
-    movie_clip = f"{videofilepath}"
-    audio_clip = f"{no_ext(videofilepath=videofilepath)}.wav"
+    merged = [ordered[0]]
+    for start, end in ordered[1:]:
+        last_start, last_end = merged[-1]
+        if start <= last_end:
+            merged[-1] = (last_start, max(last_end, end))
+        else:
+            merged.append((start, end))
+    return merged
 
-    # load video
-    my_clip = mp.VideoFileClip(movie_clip)
 
-    # extract audio file
-    my_clip.audio.write_audiofile(audio_clip)
-
-
-def add_audio_to_video(videofilepath: str):
-    """Adds clean audio to video
+def build_mute_filter(timestamps: list[tuple[float, float]]) -> str:
+    """Builds an ffmpeg volume filter that mutes the given ranges
 
     Args:
-        videofilepath (str)
+        timestamps (list): list of (start, end) tuples in seconds
+
+    Returns:
+        str: ffmpeg audio filter
     """
-    filepath_without_ext = no_ext(videofilepath=videofilepath)
-    videoclip = VideoFileClip(f"{filepath_without_ext}2.mp4")
-    audioclip = AudioFileClip(f"{filepath_without_ext}2.wav")
-    new_audioclip = CompositeAudioClip([audioclip])
-    videoclip.audio = new_audioclip
-    videoclip.write_videofile(f"{filepath_without_ext}-clean.mp4")
+    ranges = merge_timestamps(timestamps)
+    if not ranges:
+        raise ValueError("No timestamps to mute")
+
+    expression = "+".join(
+        f"between(t,{start:.3f},{end:.3f})" for start, end in ranges
+    )
+    return f"volume=0:enable='{expression}'"
 
 
-def remove_audio_from_video(videofilepath: str):
-    """Removes audio from video so the new audio can be imported
+def clean_video(videofilepath: str, timestamps: list[tuple[float, float]]) -> str:
+    """Mutes profanity ranges in the video audio and writes a clean copy
+
+    The video stream is copied without re-encoding. Only the audio is encoded.
 
     Args:
-        videofilepath (str)
+        videofilepath (str): path to the source video
+        timestamps (list): list of (start, end) tuples in seconds
+
+    Returns:
+        str: path to the clean video
     """
-    filepath_without_ext = no_ext(videofilepath=videofilepath)
-    videoclip = VideoFileClip(videofilepath)
-    new_clip = videoclip.without_audio()
-    new_clip.write_videofile(f"{filepath_without_ext}2.mp4")
+    input_path = Path(videofilepath)
+    if not input_path.is_file():
+        raise FileNotFoundError(f"Video file not found: {videofilepath}")
 
+    output_path = f"{no_ext(videofilepath)}-clean.mp4"
+    ranges = merge_timestamps(timestamps)
 
-def clean_audio(videofilepath: str, timestamps: list):
-    """Silences audio based on timestamps passed in
+    if ranges:
+        command = [
+            "ffmpeg",
+            "-y",
+            "-i",
+            str(input_path),
+            "-filter_complex",
+            f"[0:a]{build_mute_filter(ranges)}[a]",
+            "-map",
+            "0:v",
+            "-map",
+            "[a]",
+            "-c:v",
+            "copy",
+            "-c:a",
+            "aac",
+            output_path,
+        ]
+    else:
+        command = [
+            "ffmpeg",
+            "-y",
+            "-i",
+            str(input_path),
+            "-map",
+            "0:v",
+            "-map",
+            "0:a?",
+            "-c",
+            "copy",
+            output_path,
+        ]
 
-    Args:
-        timestamps (list): list of tuples [(1,1), (2,2)]
-        filepath (str): filepath of audio file
-    """
-    filepath_without_ext = no_ext(videofilepath=videofilepath)
-    audio_file = AudioSegment.from_wav(f"{filepath_without_ext}.wav")
-
-    parts = []
-
-    # start for audio
-    begin = 0
-
-    for start, end in timestamps:
-
-        # keep sound before silence
-        mute_audio = audio_file[begin * 1000 : start * 1000]
-        parts.append(mute_audio)
-
-        # create silence
-        duration = (end - start) * 1000
-        mute_audio = AudioSegment.silent(duration)
-        parts.append(mute_audio)
-
-        # value for next loop
-        begin = end
-
-    # keep part after last silence
-    parts.append(audio_file[begin * 1000 :])
-
-    # join all parts using standard `sum()` but it need `parts[0]` as start value
-    clean_audio = sum(parts[1:], parts[0])
-
-    # save it
-    clean_audio.export(f"{filepath_without_ext}2.wav", format="wav")
-
-
-def remove_temp_files(videofilepath: str) -> None:
-    """Removes temp files from processing
-
-    Args:
-        videofilepath (str):
-    """
-
-    try:
-        os.remove(f"{no_ext(videofilepath)}.wav")
-        os.remove(f"{no_ext(videofilepath)}2.wav")
-        os.remove(f"{no_ext(videofilepath)}2.mp4")
-        os.remove(f"{no_ext(videofilepath)}2.srt")
-    except:
-        pass
+    subprocess.run(command, check=True)
+    return output_path
